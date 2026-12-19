@@ -1,13 +1,15 @@
 import mongoose from 'mongoose'
-import { Task } from '../models/task.model.js'
+import { TASK_CATEGORIES, TASK_PRIORITIES, TASK_STATUSES, Task } from '../models/task.model.js'
+import { cancelPendingRemindersForTask, syncTaskReminder } from '../services/reminder.service.js'
 
-const ALLOWED_TASK_FIELDS = ['title', 'description', 'priority', 'status', 'category', 'dueDate']
+const ALLOWED_CREATE_FIELDS = ['title', 'description', 'priority', 'category', 'dueDate']
+const ALLOWED_UPDATE_FIELDS = ['title', 'description', 'priority', 'status', 'category', 'dueDate']
 
 function invalidId(res) {
   return res.status(400).json({ message: 'Invalid task ID' })
 }
 
-function buildTaskPayload(body, { rejectId = false } = {}) {
+function buildTaskPayload(body, allowedFields, { rejectId = false, rejectStatusOnCreate = false } = {}) {
   if (!body || typeof body !== 'object' || Array.isArray(body)) {
     return { error: 'Invalid request body' }
   }
@@ -19,10 +21,16 @@ function buildTaskPayload(body, { rejectId = false } = {}) {
     if (rejectId && key === '_id') {
       return { error: 'Client-supplied _id is not allowed' }
     }
+    if (key === 'user') {
+      return { error: 'Task owner cannot be specified by the client' }
+    }
+    if (rejectStatusOnCreate && key === 'status' && body.status !== undefined && body.status !== 'Pending') {
+      return { error: 'New tasks must start with Pending status' }
+    }
   }
 
   const payload = {}
-  for (const field of ALLOWED_TASK_FIELDS) {
+  for (const field of allowedFields) {
     if (Object.hasOwn(body, field)) {
       payload[field] = body[field]
     }
@@ -32,10 +40,20 @@ function buildTaskPayload(body, { rejectId = false } = {}) {
 
 export async function createTask(req, res, next) {
   try {
-    const { payload, error } = buildTaskPayload(req.body, { rejectId: true })
+    const { payload, error } = buildTaskPayload(req.body, ALLOWED_CREATE_FIELDS, {
+      rejectId: true,
+      rejectStatusOnCreate: true,
+    })
     if (error) return res.status(400).json({ message: error })
 
-    const task = await Task.create(payload)
+    const task = await Task.create({
+      ...payload,
+      status: 'Pending',
+      completedAt: null,
+      user: req.user._id,
+    })
+
+    await syncTaskReminder(task, req.user)
     res.status(201).json(task)
   } catch (error) {
     next(error)
@@ -44,11 +62,12 @@ export async function createTask(req, res, next) {
 
 export async function getTasks(req, res, next) {
   try {
-    const { search, status, priority, sort } = req.query
+    const { search, status, priority, category, sort } = req.query
     for (const [key, value] of [
       ['search', search],
       ['status', status],
       ['priority', priority],
+      ['category', category],
       ['sort', sort],
     ]) {
       if (value !== undefined && typeof value !== 'string') {
@@ -56,20 +75,29 @@ export async function getTasks(req, res, next) {
       }
     }
 
-    const filter = {}
+    const filter = { user: req.user._id }
 
     if (status) {
-      if (!['Pending', 'In Progress', 'Completed'].includes(status)) {
+      if (!TASK_STATUSES.includes(status)) {
         return res.status(400).json({ message: 'Invalid status filter' })
       }
       filter.status = status
     }
+
     if (priority) {
-      if (!['Low', 'Medium', 'High'].includes(priority)) {
+      if (!TASK_PRIORITIES.includes(priority)) {
         return res.status(400).json({ message: 'Invalid priority filter' })
       }
       filter.priority = priority
     }
+
+    if (category) {
+      if (!TASK_CATEGORIES.includes(category)) {
+        return res.status(400).json({ message: 'Invalid category filter' })
+      }
+      filter.category = category
+    }
+
     if (search?.trim()) {
       const escapedSearch = search.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
       filter.$or = [
@@ -80,19 +108,19 @@ export async function getTasks(req, res, next) {
     }
 
     const sortOptions = {
+      createdAt: { createdAt: -1 },
       dueDate: { dueDate: 1, createdAt: -1 },
       'dueDate:asc': { dueDate: 1, createdAt: -1 },
       'dueDate:desc': { dueDate: -1, createdAt: -1 },
-      createdAt: { createdAt: -1 },
     }
 
     if (sort && !Object.hasOwn(sortOptions, sort)) {
       return res.status(400).json({
-        message: 'Sort must be dueDate, dueDate:asc, dueDate:desc, or createdAt',
+        message: 'Sort must be createdAt, dueDate, dueDate:asc, or dueDate:desc',
       })
     }
 
-    const tasks = await Task.find(filter).sort(sortOptions[sort] || sortOptions.dueDate)
+    const tasks = await Task.find(filter).sort(sortOptions[sort] || sortOptions.createdAt)
     res.status(200).json(tasks)
   } catch (error) {
     next(error)
@@ -102,7 +130,7 @@ export async function getTasks(req, res, next) {
 export async function getTaskById(req, res, next) {
   try {
     if (!mongoose.isValidObjectId(req.params.id)) return invalidId(res)
-    const task = await Task.findById(req.params.id)
+    const task = await Task.findOne({ _id: req.params.id, user: req.user._id })
     if (!task) return res.status(404).json({ message: 'Task not found' })
     res.status(200).json(task)
   } catch (error) {
@@ -113,14 +141,23 @@ export async function getTaskById(req, res, next) {
 export async function updateTask(req, res, next) {
   try {
     if (!mongoose.isValidObjectId(req.params.id)) return invalidId(res)
-    const { payload, error } = buildTaskPayload(req.body)
+    const { payload, error } = buildTaskPayload(req.body, ALLOWED_UPDATE_FIELDS)
     if (error) return res.status(400).json({ message: error })
 
-    const task = await Task.findByIdAndUpdate(req.params.id, { $set: payload }, {
-      new: true,
-      runValidators: true,
-    })
+    if (payload.status === 'Completed') {
+      payload.completedAt = new Date()
+    } else if (payload.status === 'Pending') {
+      payload.completedAt = null
+    }
+
+    const task = await Task.findOneAndUpdate(
+      { _id: req.params.id, user: req.user._id },
+      { $set: payload },
+      { returnDocument: 'after', runValidators: true },
+    )
     if (!task) return res.status(404).json({ message: 'Task not found' })
+
+    await syncTaskReminder(task, req.user)
     res.status(200).json(task)
   } catch (error) {
     next(error)
@@ -130,8 +167,10 @@ export async function updateTask(req, res, next) {
 export async function deleteTask(req, res, next) {
   try {
     if (!mongoose.isValidObjectId(req.params.id)) return invalidId(res)
-    const task = await Task.findByIdAndDelete(req.params.id)
+    const task = await Task.findOneAndDelete({ _id: req.params.id, user: req.user._id })
     if (!task) return res.status(404).json({ message: 'Task not found' })
+
+    await cancelPendingRemindersForTask(task._id, req.user._id)
     res.status(200).json({ message: 'Task deleted successfully' })
   } catch (error) {
     next(error)
