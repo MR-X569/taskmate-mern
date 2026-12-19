@@ -25,8 +25,7 @@ Simple to-do apps often lack multi-user isolation, secure session handling, reli
 
 ## 4. Screenshots
 
-<img width="2523" height="1255" alt="image" src="https://github.com/user-attachments/assets/c24caa10-43a0-47bb-8b79-12d5a76f36fb" />
-
+> Add screenshots of the Login page, Dashboard, Task Modal, Profile, and Notifications views under `docs/screenshots/` and embed them here.
 
 ## 5. Technology Stack
 
