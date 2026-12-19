@@ -1,7 +1,17 @@
 import mongoose from 'mongoose'
 
+export const TASK_PRIORITIES = ['Low', 'Medium', 'High']
+export const TASK_STATUSES = ['Pending', 'Completed']
+export const TASK_CATEGORIES = ['Study', 'Work', 'Personal', 'Projects']
+
 const taskSchema = new mongoose.Schema(
   {
+    user: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'User',
+      required: [true, 'Task owner is required'],
+      index: true,
+    },
     title: {
       type: String,
       required: [true, 'Title is required'],
@@ -17,7 +27,7 @@ const taskSchema = new mongoose.Schema(
     priority: {
       type: String,
       enum: {
-        values: ['Low', 'Medium', 'High'],
+        values: TASK_PRIORITIES,
         message: 'Priority must be Low, Medium, or High',
       },
       default: 'Medium',
@@ -26,8 +36,8 @@ const taskSchema = new mongoose.Schema(
     status: {
       type: String,
       enum: {
-        values: ['Pending', 'In Progress', 'Completed'],
-        message: 'Status must be Pending, In Progress, or Completed',
+        values: TASK_STATUSES,
+        message: 'Status must be Pending or Completed',
       },
       default: 'Pending',
       required: true,
@@ -35,7 +45,7 @@ const taskSchema = new mongoose.Schema(
     category: {
       type: String,
       enum: {
-        values: ['Study', 'Work', 'Personal', 'Projects'],
+        values: TASK_CATEGORIES,
         message: 'Category must be Study, Work, Personal, or Projects',
       },
       default: 'Personal',
@@ -45,8 +55,15 @@ const taskSchema = new mongoose.Schema(
       type: Date,
       default: null,
     },
+    completedAt: {
+      type: Date,
+      default: null,
+    },
   },
   { timestamps: true },
 )
+
+taskSchema.index({ user: 1, status: 1, dueDate: 1 })
+taskSchema.index({ user: 1, createdAt: -1 })
 
 export const Task = mongoose.model('Task', taskSchema, 'tasks')

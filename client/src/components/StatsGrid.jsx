@@ -1,24 +1,24 @@
-import { Check, CircleDashed, ListChecks, Timer } from 'lucide-react'
+import { AlertCircle, Check, CircleDashed, ListChecks } from 'lucide-react'
 
 const statIcons = {
   'Total tasks': ListChecks,
   'Pending tasks': CircleDashed,
-  'In progress': Timer,
   Completed: Check,
+  Overdue: AlertCircle,
 }
 
 const toneClasses = {
-  blue: 'bg-blue-50 text-blue-600',
-  amber: 'bg-amber-50 text-amber-600',
   violet: 'bg-violet-50 text-violet-600',
+  amber: 'bg-amber-50 text-amber-600',
   green: 'bg-emerald-50 text-emerald-600',
+  rose: 'bg-rose-50 text-rose-600',
 }
 
 export function StatsGrid({ stats, statsLoaded }) {
   return (
     <section aria-label="Task statistics" className="grid grid-cols-2 gap-3 lg:grid-cols-4 lg:gap-5">
       {stats.map((stat) => {
-        const Icon = statIcons[stat.label]
+        const Icon = statIcons[stat.label] || ListChecks
         return (
           <article
             key={stat.label}
@@ -35,9 +35,7 @@ export function StatsGrid({ stats, statsLoaded }) {
                 <Icon size={19} strokeWidth={2} aria-hidden="true" />
               </span>
             </div>
-            <p className="mt-3 text-[11px] text-slate-400 sm:text-xs">
-              {stat.label === 'Completed' ? 'You’re making progress' : 'In your workspace'}
-            </p>
+            <p className="mt-3 text-[11px] text-slate-400 sm:text-xs">{stat.hint}</p>
           </article>
         )
       })}
