@@ -13,12 +13,10 @@ const reminderOptions = [
 export function ProfilePage({ onLogout }) {
   const { user, setUser } = useAuth()
   const [fullName, setFullName] = useState(user?.fullName || '')
-  const [mobileNumber, setMobileNumber] = useState(user?.mobileNumber || '')
   const [profilePicture, setProfilePicture] = useState(user?.profilePicture || '')
   const [timezone, setTimezone] = useState(user?.timezone || 'UTC')
   const [remindersEnabled, setRemindersEnabled] = useState(Boolean(user?.remindersEnabled))
   const [reminderMinutesBefore, setReminderMinutesBefore] = useState(user?.reminderMinutesBefore || 60)
-  const [smsConsent, setSmsConsent] = useState(Boolean(user?.smsConsent))
 
   const [profileMessage, setProfileMessage] = useState('')
   const [profileError, setProfileError] = useState('')
@@ -42,12 +40,10 @@ export function ProfilePage({ onLogout }) {
     try {
       const data = await profileApi.update({
         fullName: fullName.trim(),
-        mobileNumber: mobileNumber.trim(),
         profilePicture: profilePicture.trim(),
         timezone: timezone.trim(),
         remindersEnabled,
         reminderMinutesBefore: Number(reminderMinutesBefore),
-        smsConsent,
       })
       setUser(data.user)
       setProfileMessage(data.message || 'Profile updated successfully')
@@ -89,7 +85,7 @@ export function ProfilePage({ onLogout }) {
       <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
         <div className="mb-5 flex items-start justify-between gap-4">
           <div>
-            <h2 className="text-base font-semibold text-slate-900">Account &amp; Reminders</h2>
+            <h2 className="text-base font-semibold text-slate-900">Account &amp; In-App Reminders</h2>
             <p className="mt-1 text-xs text-slate-500">
               Provider: <span className="font-medium capitalize text-slate-700">{user?.authProvider}</span>
               {' · '}
@@ -141,28 +137,16 @@ export function ProfilePage({ onLogout }) {
               className={`${fieldClass} bg-slate-50 text-slate-500`}
             />
           </label>
-          <div className="grid gap-4 sm:grid-cols-2">
-            <label className="block text-sm font-medium text-slate-700">
-              Mobile number
-              <input
-                type="tel"
-                value={mobileNumber}
-                onChange={(event) => setMobileNumber(event.target.value)}
-                placeholder="+15551234567"
-                className={fieldClass}
-              />
-            </label>
-            <label className="block text-sm font-medium text-slate-700">
-              Timezone
-              <input
-                type="text"
-                value={timezone}
-                onChange={(event) => setTimezone(event.target.value)}
-                placeholder="Asia/Kolkata or UTC"
-                className={fieldClass}
-              />
-            </label>
-          </div>
+          <label className="block text-sm font-medium text-slate-700">
+            Timezone
+            <input
+              type="text"
+              value={timezone}
+              onChange={(event) => setTimezone(event.target.value)}
+              placeholder="Asia/Kolkata or UTC"
+              className={fieldClass}
+            />
+          </label>
           <label className="block text-sm font-medium text-slate-700">
             Profile picture URL (optional)
             <input
@@ -174,8 +158,8 @@ export function ProfilePage({ onLogout }) {
             />
           </label>
 
-          <div className="rounded-xl border border-slate-100 bg-slate-50 p-4 space-y-3">
-            <h3 className="text-sm font-semibold text-slate-800">Task deadline reminders</h3>
+          <div className="space-y-3 rounded-xl border border-slate-100 bg-slate-50 p-4">
+            <h3 className="text-sm font-semibold text-slate-800">In-app deadline reminders</h3>
             <label className="flex items-center gap-2.5 text-sm text-slate-700">
               <input
                 type="checkbox"
@@ -183,7 +167,7 @@ export function ProfilePage({ onLogout }) {
                 onChange={(event) => setRemindersEnabled(event.target.checked)}
                 className="size-4 accent-violet-600"
               />
-              Enable reminders for upcoming pending tasks
+              Enable in-app reminders for upcoming pending tasks
             </label>
             <label className="block text-xs font-medium text-slate-600">
               Reminder timing
@@ -198,18 +182,6 @@ export function ProfilePage({ onLogout }) {
                 ))}
               </select>
             </label>
-            <label className="flex items-start gap-2.5 text-xs text-slate-600">
-              <input
-                type="checkbox"
-                checked={smsConsent}
-                disabled={!remindersEnabled}
-                onChange={(event) => setSmsConsent(event.target.checked)}
-                className="mt-0.5 size-4 accent-violet-600"
-              />
-              <span>
-                I consent to receive SMS reminders on my mobile number when a live SMS provider (Twilio) is configured.
-              </span>
-            </label>
           </div>
 
           <button
@@ -222,7 +194,7 @@ export function ProfilePage({ onLogout }) {
         </form>
       </section>
 
-      <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6 self-start">
+      <section className="self-start rounded-xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
         <h2 className="text-base font-semibold text-slate-900">Change password</h2>
         <p className="mt-1 text-xs text-slate-500">
           {user?.authProvider === 'google'

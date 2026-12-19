@@ -5,9 +5,7 @@ import {
   clearAuthCookie,
   hasForbiddenKeys,
   isValidEmail,
-  isValidMobileNumber,
   isValidTimezone,
-  normalizeMobileNumber,
   setAuthCookie,
   signAuthToken,
   validatePasswordStrength,
@@ -37,7 +35,7 @@ export async function register(req, res, next) {
       return res.status(400).json({ message: 'Invalid request body' })
     }
 
-    const { fullName, email, mobileNumber, password, confirmPassword, timezone } = req.body
+    const { fullName, email, password, confirmPassword, timezone } = req.body
 
     if (typeof fullName !== 'string' || fullName.trim().length < 2 || fullName.trim().length > 100) {
       return res.status(400).json({ message: 'Full name must be between 2 and 100 characters' })
@@ -45,10 +43,6 @@ export async function register(req, res, next) {
 
     if (!isValidEmail(email)) {
       return res.status(400).json({ message: 'Please provide a valid email address' })
-    }
-
-    if (!isValidMobileNumber(mobileNumber)) {
-      return res.status(400).json({ message: 'Please provide a valid mobile number (10 to 15 digits)' })
     }
 
     const passwordError = validatePasswordStrength(password)
@@ -70,7 +64,6 @@ export async function register(req, res, next) {
     const user = await User.create({
       fullName: fullName.trim(),
       email: normalizedEmail,
-      mobileNumber: normalizeMobileNumber(mobileNumber),
       passwordHash,
       authProvider: 'local',
       timezone: isValidTimezone(timezone) ? timezone.trim() : 'UTC',
@@ -183,7 +176,6 @@ export async function googleAuth(req, res, next) {
       user = await User.create({
         fullName: (payload.name || normalizedEmail.split('@')[0]).slice(0, 100),
         email: normalizedEmail,
-        mobileNumber: '',
         profilePicture: typeof payload.picture === 'string' ? payload.picture.slice(0, 500) : '',
         authProvider: 'google',
         googleId: payload.sub,

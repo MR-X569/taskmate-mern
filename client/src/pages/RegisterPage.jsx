@@ -10,7 +10,6 @@ export function RegisterPage() {
   const navigate = useNavigate()
   const [fullName, setFullName] = useState('')
   const [email, setEmail] = useState('')
-  const [mobileNumber, setMobileNumber] = useState('')
   const [password, setPassword] = useState('')
   const [confirmPassword, setConfirmPassword] = useState('')
   const [error, setError] = useState('')
@@ -31,7 +30,6 @@ export function RegisterPage() {
       await register({
         fullName: fullName.trim(),
         email: email.trim(),
-        mobileNumber: mobileNumber.trim(),
         password,
         confirmPassword,
         timezone,
@@ -95,18 +93,6 @@ export function RegisterPage() {
               value={email}
               onChange={(event) => setEmail(event.target.value)}
               placeholder="you@example.com"
-              className={fieldClass}
-            />
-          </label>
-          <label className="block text-sm font-medium text-slate-700">
-            Mobile number
-            <input
-              type="tel"
-              required
-              autoComplete="tel"
-              value={mobileNumber}
-              onChange={(event) => setMobileNumber(event.target.value)}
-              placeholder="+15551234567"
               className={fieldClass}
             />
           </label>

@@ -2,7 +2,6 @@ import { Notification } from '../models/notification.model.js'
 import { Reminder } from '../models/reminder.model.js'
 import { Task } from '../models/task.model.js'
 import { User } from '../models/user.model.js'
-import { sendSms } from './sms.service.js'
 
 function formatDueInTimezone(date, timezone = 'UTC') {
   try {
@@ -25,8 +24,9 @@ export async function cancelPendingRemindersForTask(taskId, userId) {
 }
 
 /**
- * Ensures a single pending reminder exists for a task when the user has reminders enabled
- * and the task is Pending with a due date. Prevents duplicate reminders via unique index.
+ * Ensures a single pending in-app reminder exists for a task when the user has
+ * reminders enabled and the task is Pending with a due date.
+ * Prevents duplicate reminders via unique compound index.
  */
 export async function syncTaskReminder(task, user) {
   if (!task || !user) return null
@@ -39,7 +39,6 @@ export async function syncTaskReminder(task, user) {
   const remindBeforeMinutes = user.reminderMinutesBefore || 60
   const dueDateSnapshot = new Date(task.dueDate)
   const scheduledFor = new Date(dueDateSnapshot.getTime() - remindBeforeMinutes * 60 * 1000)
-  const channel = user.smsConsent && user.mobileNumber ? 'sms' : 'in_app'
 
   // Cancel any stale pending reminders for older due dates / timings
   await Reminder.updateMany(
@@ -66,7 +65,6 @@ export async function syncTaskReminder(task, user) {
       {
         $setOnInsert: {
           scheduledFor,
-          channel,
           status: 'pending',
         },
       },
@@ -108,8 +106,7 @@ export async function syncAllRemindersForUser(user) {
 }
 
 /**
- * Processes due pending reminders, creating notification history records
- * and optionally sending SMS via the configured provider.
+ * Processes due pending in-app reminders, creating notification history records.
  */
 export async function processDueReminders(options = {}) {
   const { now = new Date(), userId = null } = options
@@ -117,7 +114,7 @@ export async function processDueReminders(options = {}) {
   if (userId) query.user = userId
 
   const dueReminders = await Reminder.find(query).limit(100)
-  const summary = { checked: dueReminders.length, sent: 0, cancelled: 0, failed: 0 }
+  const summary = { checked: dueReminders.length, sent: 0, cancelled: 0 }
 
   for (const reminder of dueReminders) {
     const [task, user] = await Promise.all([
@@ -134,18 +131,6 @@ export async function processDueReminders(options = {}) {
 
     const dueLabel = formatDueInTimezone(task.dueDate, user.timezone)
     const message = `Reminder: "${task.title}" (${task.priority} priority) is due on ${dueLabel}.`
-    let channel = 'in_app'
-    let deliveryStatus = 'delivered'
-    let provider = 'in_app'
-    let errorMessage = ''
-
-    if (user.smsConsent && user.mobileNumber) {
-      channel = 'sms'
-      const smsResult = await sendSms({ to: user.mobileNumber, body: message })
-      deliveryStatus = smsResult.deliveryStatus
-      provider = smsResult.provider
-      errorMessage = smsResult.errorMessage
-    }
 
     await Notification.create({
       user: user._id,
@@ -153,23 +138,12 @@ export async function processDueReminders(options = {}) {
       type: 'task_reminder',
       title: `Upcoming task: ${task.title}`,
       message,
-      channel,
-      deliveryStatus,
-      provider,
     })
 
-    reminder.channel = channel
-    reminder.provider = provider
-    reminder.errorMessage = errorMessage
     reminder.sentAt = new Date()
-    reminder.status = deliveryStatus === 'failed' ? 'failed' : 'sent'
+    reminder.status = 'sent'
     await reminder.save()
-
-    if (reminder.status === 'failed') {
-      summary.failed += 1
-    } else {
-      summary.sent += 1
-    }
+    summary.sent += 1
   }
 
   return summary

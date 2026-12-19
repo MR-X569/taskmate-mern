@@ -30,20 +30,6 @@ const notificationSchema = new mongoose.Schema(
       trim: true,
       maxlength: 500,
     },
-    channel: {
-      type: String,
-      enum: ['in_app', 'sms'],
-      default: 'in_app',
-    },
-    deliveryStatus: {
-      type: String,
-      enum: ['delivered', 'simulated', 'failed'],
-      default: 'delivered',
-    },
-    provider: {
-      type: String,
-      default: 'in_app',
-    },
     read: {
       type: Boolean,
       default: false,

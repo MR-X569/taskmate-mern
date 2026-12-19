@@ -28,28 +28,15 @@ const reminderSchema = new mongoose.Schema(
       required: true,
       index: true,
     },
-    channel: {
-      type: String,
-      enum: ['in_app', 'sms'],
-      default: 'in_app',
-    },
     status: {
       type: String,
-      enum: ['pending', 'sent', 'cancelled', 'failed'],
+      enum: ['pending', 'sent', 'cancelled'],
       default: 'pending',
       index: true,
     },
     sentAt: {
       type: Date,
       default: null,
-    },
-    provider: {
-      type: String,
-      default: '',
-    },
-    errorMessage: {
-      type: String,
-      default: '',
     },
   },
   { timestamps: true },

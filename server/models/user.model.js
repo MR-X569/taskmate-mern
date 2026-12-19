@@ -17,12 +17,6 @@ const userSchema = new mongoose.Schema(
       trim: true,
       maxlength: [160, 'Email cannot exceed 160 characters'],
     },
-    mobileNumber: {
-      type: String,
-      trim: true,
-      default: '',
-      maxlength: [20, 'Mobile number cannot exceed 20 characters'],
-    },
     passwordHash: {
       type: String,
       default: null,
@@ -62,10 +56,6 @@ const userSchema = new mongoose.Schema(
       enum: [15, 30, 60, 180, 1440],
       default: 60,
     },
-    smsConsent: {
-      type: Boolean,
-      default: false,
-    },
   },
   { timestamps: true },
 )
@@ -75,13 +65,11 @@ userSchema.methods.toSafeJSON = function toSafeJSON() {
     _id: this._id,
     fullName: this.fullName,
     email: this.email,
-    mobileNumber: this.mobileNumber,
     profilePicture: this.profilePicture,
     authProvider: this.authProvider,
     timezone: this.timezone,
     remindersEnabled: this.remindersEnabled,
     reminderMinutesBefore: this.reminderMinutesBefore,
-    smsConsent: this.smsConsent,
     createdAt: this.createdAt,
     updatedAt: this.updatedAt,
   }

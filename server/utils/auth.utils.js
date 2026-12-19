@@ -66,18 +66,6 @@ export function isValidEmail(email) {
   return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(trimmed) && trimmed.length <= 160
 }
 
-export function isValidMobileNumber(mobile) {
-  if (typeof mobile !== 'string') return false
-  const cleaned = mobile.trim()
-  // Allows international format (+ followed by 8-15 digits) or 10-15 digits with optional spaces/dashes
-  const digitsOnly = cleaned.replace(/[\s()-]/g, '')
-  return /^\+?[0-9]{10,15}$/.test(digitsOnly)
-}
-
-export function normalizeMobileNumber(mobile) {
-  return String(mobile).trim().replace(/[\s()-]/g, '')
-}
-
 export function validatePasswordStrength(password) {
   if (typeof password !== 'string') {
     return 'Password is required'
