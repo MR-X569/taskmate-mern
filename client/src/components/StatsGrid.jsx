@@ -14,7 +14,7 @@ const toneClasses = {
   green: 'bg-emerald-50 text-emerald-600',
 }
 
-export function StatsGrid({ stats }) {
+export function StatsGrid({ stats, statsLoaded }) {
   return (
     <section aria-label="Task statistics" className="grid grid-cols-2 gap-3 lg:grid-cols-4 lg:gap-5">
       {stats.map((stat) => {
@@ -28,7 +28,7 @@ export function StatsGrid({ stats }) {
               <div>
                 <p className="text-xs font-medium text-slate-500 sm:text-sm">{stat.label}</p>
                 <p className="mt-2 text-2xl font-semibold tracking-tight text-slate-900 sm:text-3xl">
-                  {stat.value}
+                  {statsLoaded ? stat.value : '—'}
                 </p>
               </div>
               <span className={`grid size-9 shrink-0 place-items-center rounded-lg sm:size-10 ${toneClasses[stat.tone]}`}>

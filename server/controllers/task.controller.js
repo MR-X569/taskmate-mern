@@ -1,13 +1,41 @@
 import mongoose from 'mongoose'
 import { Task } from '../models/task.model.js'
 
+const ALLOWED_TASK_FIELDS = ['title', 'description', 'priority', 'status', 'category', 'dueDate']
+
 function invalidId(res) {
   return res.status(400).json({ message: 'Invalid task ID' })
 }
 
+function buildTaskPayload(body, { rejectId = false } = {}) {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) {
+    return { error: 'Invalid request body' }
+  }
+
+  for (const key of Object.keys(body)) {
+    if (key.startsWith('$') || key.includes('.')) {
+      return { error: 'Invalid field name' }
+    }
+    if (rejectId && key === '_id') {
+      return { error: 'Client-supplied _id is not allowed' }
+    }
+  }
+
+  const payload = {}
+  for (const field of ALLOWED_TASK_FIELDS) {
+    if (Object.hasOwn(body, field)) {
+      payload[field] = body[field]
+    }
+  }
+  return { payload }
+}
+
 export async function createTask(req, res, next) {
   try {
-    const task = await Task.create(req.body)
+    const { payload, error } = buildTaskPayload(req.body, { rejectId: true })
+    if (error) return res.status(400).json({ message: error })
+
+    const task = await Task.create(payload)
     res.status(201).json(task)
   } catch (error) {
     next(error)
@@ -17,6 +45,17 @@ export async function createTask(req, res, next) {
 export async function getTasks(req, res, next) {
   try {
     const { search, status, priority, sort } = req.query
+    for (const [key, value] of [
+      ['search', search],
+      ['status', status],
+      ['priority', priority],
+      ['sort', sort],
+    ]) {
+      if (value !== undefined && typeof value !== 'string') {
+        return res.status(400).json({ message: `Invalid ${key} parameter` })
+      }
+    }
+
     const filter = {}
 
     if (status) {
@@ -74,7 +113,10 @@ export async function getTaskById(req, res, next) {
 export async function updateTask(req, res, next) {
   try {
     if (!mongoose.isValidObjectId(req.params.id)) return invalidId(res)
-    const task = await Task.findByIdAndUpdate(req.params.id, req.body, {
+    const { payload, error } = buildTaskPayload(req.body)
+    if (error) return res.status(400).json({ message: error })
+
+    const task = await Task.findByIdAndUpdate(req.params.id, { $set: payload }, {
       new: true,
       runValidators: true,
     })

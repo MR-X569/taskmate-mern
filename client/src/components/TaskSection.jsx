@@ -1,4 +1,11 @@
-import { ArrowUpRight, CalendarDays, CircleAlert, Clock3, MoreHorizontal } from 'lucide-react'
+import {
+  ArrowUpRight,
+  CalendarDays,
+  CircleAlert,
+  Clock3,
+  Pencil,
+  Trash2,
+} from 'lucide-react'
 
 const statusClasses = {
   Pending: 'bg-amber-50 text-amber-700',
@@ -12,28 +19,60 @@ const priorityClasses = {
   Low: 'text-slate-400',
 }
 
-function TaskRow({ task, variant }) {
-  const deadlineIcon =
-    variant === 'overdue' ? CircleAlert : variant === 'upcoming' ? CalendarDays : Clock3
-  const DeadlineIcon = deadlineIcon
+function formatDueDate(value) {
+  if (!value) return 'No due date'
+  return new Intl.DateTimeFormat(undefined, {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+  }).format(new Date(value))
+}
+
+function TaskRow({ task, variant, onEdit, onDelete, onStatusChange }) {
+  const DeadlineIcon = variant === 'overdue' ? CircleAlert : variant === 'upcoming' ? CalendarDays : Clock3
 
   return (
     <article className="flex gap-3 border-b border-slate-100 py-4 last:border-b-0 last:pb-0 first:pt-0">
       <span className="mt-0.5 grid size-9 shrink-0 place-items-center rounded-lg bg-slate-50 text-slate-500">
-        <span className={`size-2 rounded-full ${task.status === 'Completed' ? 'bg-emerald-500' : task.status === 'In Progress' ? 'bg-blue-500' : 'bg-amber-400'}`} />
+        <span
+          className={`size-2 rounded-full ${
+            task.status === 'Completed'
+              ? 'bg-emerald-500'
+              : task.status === 'In Progress'
+                ? 'bg-blue-500'
+                : 'bg-amber-400'
+          }`}
+        />
       </span>
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-center gap-2">
           <h3 className="min-w-0 flex-1 text-sm font-medium leading-5 text-slate-800">
             {task.title}
           </h3>
-          {variant === 'recent' && (
-            <button type="button" className="text-slate-300 transition hover:text-slate-600" aria-label={`More options for ${task.title}`}>
-              <MoreHorizontal size={18} aria-hidden="true" />
+          <div className="flex items-center gap-1">
+            <button
+              type="button"
+              onClick={() => onEdit(task)}
+              aria-label={`Edit ${task.title}`}
+              className="rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-blue-600"
+            >
+              <Pencil size={15} aria-hidden="true" />
             </button>
-          )}
+            <button
+              type="button"
+              onClick={() => onDelete(task)}
+              aria-label={`Delete ${task.title}`}
+              className="rounded p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
+            >
+              <Trash2 size={15} aria-hidden="true" />
+            </button>
+          </div>
         </div>
-        <p className="mt-1 truncate text-xs leading-5 text-slate-500">{task.description}</p>
+        {task.description && (
+          <p className="mt-1 truncate text-xs leading-5 text-slate-500">
+            {task.description}
+          </p>
+        )}
         <div className="mt-2.5 flex flex-wrap items-center gap-x-3 gap-y-2">
           <span className="rounded-md bg-slate-100 px-2 py-1 text-[10px] font-medium text-slate-600">
             {task.category}
@@ -43,15 +82,24 @@ function TaskRow({ task, variant }) {
               <span className={`text-[11px] font-medium ${priorityClasses[task.priority]}`}>
                 {task.priority} priority
               </span>
-              <span className={`rounded-md px-2 py-1 text-[10px] font-medium ${statusClasses[task.status]}`}>
-                {task.status}
-              </span>
+              <label>
+                <span className="sr-only">Update status for {task.title}</span>
+                <select
+                  value={task.status}
+                  onChange={(event) => onStatusChange(task, event.target.value)}
+                  className={`rounded-md border-0 px-2 py-1 text-[10px] font-medium outline-none ${statusClasses[task.status]}`}
+                >
+                  <option>Pending</option>
+                  <option>In Progress</option>
+                  <option>Completed</option>
+                </select>
+              </label>
             </>
           )}
           {variant !== 'recent' && (
             <span className={`inline-flex items-center gap-1 text-[11px] font-medium ${variant === 'overdue' ? 'text-rose-600' : 'text-slate-500'}`}>
               <DeadlineIcon size={13} aria-hidden="true" />
-              {task.dueLabel}
+              {formatDueDate(task.dueDate)}
             </span>
           )}
         </div>
@@ -63,7 +111,17 @@ function TaskRow({ task, variant }) {
   )
 }
 
-export function TaskSection({ title, description, tasks, emptyMessage, variant }) {
+export function TaskSection({
+  title,
+  description,
+  tasks,
+  emptyMessage,
+  isLoading,
+  variant,
+  onEdit,
+  onDelete,
+  onStatusChange,
+}) {
   return (
     <section className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm shadow-slate-100/70 sm:p-5">
       <div className="mb-5 flex items-start justify-between gap-4">
@@ -78,13 +136,27 @@ export function TaskSection({ title, description, tasks, emptyMessage, variant }
         )}
       </div>
       {tasks.length > 0 ? (
-        <div>
+        <div aria-busy={isLoading}>
           {tasks.map((task) => (
-            <TaskRow key={task.id || task.title} task={task} variant={variant} />
+            <TaskRow
+              key={task._id}
+              task={task}
+              variant={variant}
+              onEdit={onEdit}
+              onDelete={onDelete}
+              onStatusChange={onStatusChange}
+            />
           ))}
+          {isLoading && (
+            <p className="pt-3 text-center text-xs text-slate-400">Refreshing tasks...</p>
+          )}
         </div>
       ) : (
-        <div className="rounded-lg bg-slate-50 px-4 py-6 text-center text-xs text-slate-500">
+        <div
+          role={isLoading ? 'status' : undefined}
+          aria-live="polite"
+          className="rounded-lg bg-slate-50 px-4 py-6 text-center text-xs text-slate-500"
+        >
           {emptyMessage}
         </div>
       )}
