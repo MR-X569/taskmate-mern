@@ -1,6 +1,19 @@
 import { Bell, Plus, Search } from 'lucide-react'
 
-export function Header({ search, onSearchChange, onAddTask }) {
+const selectClass =
+  'h-10 rounded-lg border border-slate-200 bg-white px-2.5 text-xs text-slate-600 outline-none focus:border-blue-300 focus:ring-4 focus:ring-blue-50'
+
+export function Header({
+  search,
+  onSearchChange,
+  onAddTask,
+  status,
+  priority,
+  sort,
+  onStatusChange,
+  onPriorityChange,
+  onSortChange,
+}) {
   return (
     <header className="border-b border-slate-200 bg-white">
       <div className="flex min-h-[76px] items-center justify-between gap-4 px-4 sm:px-6 lg:px-10">
@@ -43,6 +56,56 @@ export function Header({ search, onSearchChange, onAddTask }) {
             <span className="sm:hidden">Add task</span>
           </button>
         </div>
+      </div>
+      <div className="flex flex-wrap gap-2 px-4 pb-3 sm:px-6 lg:px-10">
+        <label className="sm:hidden">
+          <span className="sr-only">Search tasks</span>
+          <input
+            type="search"
+            value={search}
+            onChange={(event) => onSearchChange(event.target.value)}
+            placeholder="Search tasks..."
+            className={`${selectClass} w-40`}
+          />
+        </label>
+        <label>
+          <span className="sr-only">Filter by status</span>
+          <select
+            value={status}
+            onChange={(event) => onStatusChange(event.target.value)}
+            className={selectClass}
+          >
+            <option value="">All statuses</option>
+            <option>Pending</option>
+            <option>In Progress</option>
+            <option>Completed</option>
+          </select>
+        </label>
+        <label>
+          <span className="sr-only">Filter by priority</span>
+          <select
+            value={priority}
+            onChange={(event) => onPriorityChange(event.target.value)}
+            className={selectClass}
+          >
+            <option value="">All priorities</option>
+            <option>Low</option>
+            <option>Medium</option>
+            <option>High</option>
+          </select>
+        </label>
+        <label>
+          <span className="sr-only">Sort tasks by due date</span>
+          <select
+            value={sort}
+            onChange={(event) => onSortChange(event.target.value)}
+            className={selectClass}
+          >
+            <option value="dueDate">Due date: earliest</option>
+            <option value="dueDate:desc">Due date: latest</option>
+            <option value="createdAt">Recently created</option>
+          </select>
+        </label>
       </div>
     </header>
   )

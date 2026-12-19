@@ -7,7 +7,7 @@ const port = Number(process.env.PORT) || 5000
 
 async function startServer() {
   await connectDatabase()
-  const server = app.listen(port, () => {
+  const server = app.listen(port, '127.0.0.1', () => {
     console.log(`TaskMate API listening on http://127.0.0.1:${port}`)
   })
 

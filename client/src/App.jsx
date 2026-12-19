@@ -1,68 +1,141 @@
-import { useMemo, useState } from 'react'
-import { BrowserRouter, useLocation } from 'react-router-dom'
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { BrowserRouter, useLocation, useNavigate } from 'react-router-dom'
 import { Header } from './components/Header'
 import { Sidebar } from './components/Sidebar'
 import { StatsGrid } from './components/StatsGrid'
 import { TaskModal } from './components/TaskModal'
 import { TaskSection } from './components/TaskSection'
-import { initialTasks } from './data/tasks'
+import { getApiErrorMessage, taskApi } from './services/taskApi'
 
 function Dashboard() {
   const location = useLocation()
-  const [tasks, setTasks] = useState(initialTasks)
+  const navigate = useNavigate()
+  const [tasks, setTasks] = useState([])
+  const [stats, setStats] = useState(null)
   const [search, setSearch] = useState('')
+  const [status, setStatus] = useState('')
+  const [priority, setPriority] = useState('')
+  const [sort, setSort] = useState('dueDate')
+  const [isLoading, setIsLoading] = useState(true)
+  const [isSaving, setIsSaving] = useState(false)
+  const [error, setError] = useState('')
   const [isTaskModalOpen, setIsTaskModalOpen] = useState(false)
+  const [editingTask, setEditingTask] = useState(null)
 
-  const visibleTasks = useMemo(() => {
-    const routeFilter = {
-      '/pending': 'Pending',
-      '/completed': 'Completed',
-    }[location.pathname]
-    const normalizedSearch = search.trim().toLowerCase()
+  const routeStatus = {
+    '/pending': 'Pending',
+    '/completed': 'Completed',
+  }[location.pathname]
+  const effectiveStatus = status || routeStatus || ''
 
-    return tasks.filter((task) => {
-      const matchesRoute = !routeFilter || task.status === routeFilter
-      const matchesSearch =
-        !normalizedSearch ||
-        `${task.title} ${task.description} ${task.category}`
-          .toLowerCase()
-          .includes(normalizedSearch)
+  const loadDashboard = useCallback(async () => {
+    setIsLoading(true)
+    setError('')
+    try {
+      const [nextTasks, nextStats] = await Promise.all([
+        taskApi.list({
+          search: search.trim() || undefined,
+          status: effectiveStatus || undefined,
+          priority: priority || undefined,
+          sort,
+        }),
+        taskApi.stats(),
+      ])
+      setTasks(nextTasks)
+      setStats(nextStats)
+    } catch (requestError) {
+      setError(getApiErrorMessage(requestError))
+    } finally {
+      setIsLoading(false)
+    }
+  }, [effectiveStatus, priority, search, sort])
 
-      return matchesRoute && matchesSearch
-    })
-  }, [location.pathname, search, tasks])
+  useEffect(() => {
+    const timeoutId = window.setTimeout(loadDashboard, search ? 250 : 0)
+    return () => window.clearTimeout(timeoutId)
+  }, [loadDashboard, search])
 
-  const stats = [
-    { label: 'Total tasks', value: tasks.length, tone: 'blue' },
-    {
-      label: 'Pending tasks',
-      value: tasks.filter((task) => task.status === 'Pending').length,
-      tone: 'amber',
-    },
-    {
-      label: 'In progress',
-      value: tasks.filter((task) => task.status === 'In Progress').length,
-      tone: 'violet',
-    },
-    {
-      label: 'Completed',
-      value: tasks.filter((task) => task.status === 'Completed').length,
-      tone: 'green',
-    },
-  ]
+  const statCards = useMemo(
+    () => [
+      { label: 'Total tasks', value: stats?.total ?? 0, tone: 'blue' },
+      { label: 'Pending tasks', value: stats?.pending ?? 0, tone: 'amber' },
+      { label: 'In progress', value: stats?.inProgress ?? 0, tone: 'violet' },
+      { label: 'Completed', value: stats?.completed ?? 0, tone: 'green' },
+    ],
+    [stats],
+  )
 
-  function addTask(task) {
-    setTasks((currentTasks) => [{ ...task, id: crypto.randomUUID() }, ...currentTasks])
-    setIsTaskModalOpen(false)
+  const today = new Date()
+  today.setHours(0, 0, 0, 0)
+  const upcomingTasks = tasks.filter((task) => {
+    if (!task.dueDate || task.status === 'Completed') return false
+    return new Date(task.dueDate) >= today
+  })
+  const overdueTasks = tasks.filter((task) => {
+    if (!task.dueDate || task.status === 'Completed') return false
+    return new Date(task.dueDate) < today
+  })
+
+  async function saveTask(task) {
+    setIsSaving(true)
+    setError('')
+    try {
+      if (editingTask) {
+        await taskApi.update(editingTask._id, task)
+      } else {
+        await taskApi.create(task)
+      }
+      setIsTaskModalOpen(false)
+      setEditingTask(null)
+      await loadDashboard()
+    } catch (requestError) {
+      setError(getApiErrorMessage(requestError))
+    } finally {
+      setIsSaving(false)
+    }
   }
 
-  const recentTasks = visibleTasks.slice(0, 5)
-  const upcomingTasks = visibleTasks.filter(
-    (task) => task.deadlineType === 'upcoming',
-  )
-  const overdueTasks = visibleTasks.filter(
-    (task) => task.deadlineType === 'overdue',
-  )
+  async function changeStatus(task, nextStatus) {
+    setError('')
+    try {
+      await taskApi.update(task._id, { status: nextStatus })
+      await loadDashboard()
+    } catch (requestError) {
+      setError(getApiErrorMessage(requestError))
+    }
+  }
+
+  async function deleteTask(task) {
+    if (!window.confirm(`Delete "${task.title}"? This cannot be undone.`)) return
+    setError('')
+    try {
+      await taskApi.remove(task._id)
+      await loadDashboard()
+    } catch (requestError) {
+      setError(getApiErrorMessage(requestError))
+    }
+  }
+
+  function openCreateModal() {
+    setEditingTask(null)
+    setIsTaskModalOpen(true)
+  }
+
+  function handleStatusFilterChange(nextStatus) {
+    setStatus(nextStatus)
+    if (!nextStatus && routeStatus) navigate('/tasks')
+  }
+
+  function openEditModal(task) {
+    setEditingTask(task)
+    setIsTaskModalOpen(true)
+  }
+
+  const sectionActions = {
+    onEdit: openEditModal,
+    onDelete: deleteTask,
+    onStatusChange: changeStatus,
+  }
 
   return (
     <div className="min-h-screen bg-slate-50 text-slate-900">
@@ -71,43 +144,77 @@ function Dashboard() {
         <Header
           search={search}
           onSearchChange={setSearch}
-          onAddTask={() => setIsTaskModalOpen(true)}
+          onAddTask={openCreateModal}
+          status={status}
+          priority={priority}
+          sort={sort}
+          onStatusChange={handleStatusFilterChange}
+          onPriorityChange={setPriority}
+          onSortChange={setSort}
         />
         <div className="mx-auto max-w-[1440px] px-4 pb-10 pt-7 sm:px-6 lg:px-10 lg:pt-9">
           <div className="mb-7">
             <p className="mb-1 text-sm font-medium text-blue-600">Your workspace</p>
             <h2 className="text-2xl font-semibold tracking-tight text-slate-900 sm:text-3xl">
-              Good morning, Alex <span aria-hidden="true">✦</span>
+              Good morning, Alex
             </h2>
             <p className="mt-2 text-sm text-slate-500">
               Here&apos;s what&apos;s happening with your tasks today.
             </p>
           </div>
 
-          <StatsGrid stats={stats} />
+          {error && (
+            <div
+              role="alert"
+              className="mb-5 flex items-center justify-between gap-4 rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800"
+            >
+              <span>{error}</span>
+              <button
+                type="button"
+                onClick={loadDashboard}
+                className="shrink-0 font-semibold underline underline-offset-2"
+              >
+                Retry
+              </button>
+            </div>
+          )}
+
+          <StatsGrid stats={statCards} statsLoaded={Boolean(stats)} />
 
           <div className="mt-7 grid gap-6 xl:grid-cols-[minmax(0,1.55fr)_minmax(320px,0.9fr)]">
             <TaskSection
-              title={location.pathname === '/pending' ? 'Pending tasks' : 'Recent tasks'}
+              title={effectiveStatus === 'Pending' ? 'Pending tasks' : 'Recent tasks'}
               description="Keep an eye on the work you have in motion."
-              tasks={recentTasks}
-              emptyMessage="No tasks match your search."
+              tasks={tasks.slice(0, 5)}
+              emptyMessage={
+                isLoading
+                  ? 'Loading tasks...'
+                  : search || effectiveStatus || priority
+                    ? 'No tasks match these filters.'
+                    : 'No tasks yet. Add your first task to get started.'
+              }
+              isLoading={isLoading}
               variant="recent"
+              {...sectionActions}
             />
             <div className="grid content-start gap-6">
               <TaskSection
                 title="Upcoming deadlines"
                 description="Coming up next on your calendar."
                 tasks={upcomingTasks.slice(0, 3)}
-                emptyMessage="No upcoming deadlines right now."
+                emptyMessage={isLoading ? 'Loading tasks...' : 'No upcoming deadlines right now.'}
+                isLoading={isLoading}
                 variant="upcoming"
+                {...sectionActions}
               />
               <TaskSection
                 title="Overdue tasks"
                 description="A little attention will get these back on track."
                 tasks={overdueTasks.slice(0, 3)}
-                emptyMessage="You’re all caught up. Nice work!"
+                emptyMessage={isLoading ? 'Loading tasks...' : 'You’re all caught up. Nice work!'}
+                isLoading={isLoading}
                 variant="overdue"
+                {...sectionActions}
               />
             </div>
           </div>
@@ -115,7 +222,15 @@ function Dashboard() {
       </main>
 
       {isTaskModalOpen && (
-        <TaskModal onClose={() => setIsTaskModalOpen(false)} onSubmit={addTask} />
+        <TaskModal
+          task={editingTask}
+          isSaving={isSaving}
+          onClose={() => {
+            setIsTaskModalOpen(false)
+            setEditingTask(null)
+          }}
+          onSubmit={saveTask}
+        />
       )}
     </div>
   )
