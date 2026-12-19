@@ -25,7 +25,7 @@ Simple to-do apps often lack multi-user isolation, secure session handling, reli
 
 ## 4. Screenshots
 
-<img width="2523" height="1255" alt="image" src="https://github.com/user-attachments/assets/c24caa10-43a0-47bb-8b79-12d5a76f36fb" />
+<img width="2523" height="1255" alt="image" src="https://github.com/user-attachments/assets/c24caa10-43a0-47bb-b9f50857c25f" />
 
 
 ## 5. Technology Stack
