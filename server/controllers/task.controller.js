@@ -60,8 +60,16 @@ export async function createTask(req, res, next) {
   }
 }
 
+const ALLOWED_QUERY_PARAMS = new Set(['search', 'status', 'priority', 'category', 'sort'])
+
 export async function getTasks(req, res, next) {
   try {
+    for (const key of Object.keys(req.query)) {
+      if (!ALLOWED_QUERY_PARAMS.has(key)) {
+        return res.status(400).json({ message: `Invalid query parameter: ${key}` })
+      }
+    }
+
     const { search, status, priority, category, sort } = req.query
     for (const [key, value] of [
       ['search', search],

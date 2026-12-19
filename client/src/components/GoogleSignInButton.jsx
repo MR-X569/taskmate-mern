@@ -38,7 +38,7 @@ export function GoogleSignInButton({ onCredential, onError }) {
           }
         },
       })
-      containerRef.current.innerHTML = ''
+      containerRef.current.replaceChildren()
       window.google.accounts.id.renderButton(containerRef.current, {
         theme: 'outline',
         size: 'large',

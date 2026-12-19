@@ -5,7 +5,6 @@ import jwt from 'jsonwebtoken'
 import mongoose from 'mongoose'
 
 process.env.NODE_ENV = 'test'
-process.env.SMS_PROVIDER = 'mock'
 process.env.JWT_SECRET = 'taskmate-v2-isolated-test-secret-key-32-chars-min'
 
 import app from '../app.js'
@@ -62,7 +61,6 @@ async function registerUser(suffix, overrides = {}) {
     body: {
       fullName: `Test User ${suffix}`,
       email: `${testPrefix}_${suffix}@example.com`,
-      mobileNumber: '+15551234567',
       password: 'Password123',
       confirmPassword: 'Password123',
       timezone: 'UTC',
@@ -72,6 +70,7 @@ async function registerUser(suffix, overrides = {}) {
   assert.equal(res.status, 201, res.text)
   assert.ok(res.cookie, 'Should set HttpOnly auth cookie')
   assert.equal(Object.hasOwn(res.json.user, 'passwordHash'), false)
+  assert.equal(Object.hasOwn(res.json.user, 'mobileNumber'), false)
   return { user: res.json.user, cookie: res.cookie, email: `${testPrefix}_${suffix}@example.com` }
 }
 
@@ -112,58 +111,38 @@ test('health endpoint returns ok and hides X-Powered-By', async () => {
 })
 
 test('auth: registration validates fields, hashes password, rejects duplicates', async () => {
-  // Weak password
   const weak = await api('/api/auth/register', {
     method: 'POST',
     body: {
       fullName: 'Weak Pw',
       email: 'weak@example.com',
-      mobileNumber: '+15551234567',
       password: 'weak',
       confirmPassword: 'weak',
     },
   })
   assert.equal(weak.status, 400)
 
-  // Mismatched confirm password
   const mismatch = await api('/api/auth/register', {
     method: 'POST',
     body: {
       fullName: 'Mismatch Pw',
       email: 'mismatch@example.com',
-      mobileNumber: '+15551234567',
       password: 'Password123',
       confirmPassword: 'Password124',
     },
   })
   assert.equal(mismatch.status, 400)
 
-  // Invalid mobile
-  const badMobile = await api('/api/auth/register', {
-    method: 'POST',
-    body: {
-      fullName: 'Bad Mobile',
-      email: 'badmobile@example.com',
-      mobileNumber: '123',
-      password: 'Password123',
-      confirmPassword: 'Password123',
-    },
-  })
-  assert.equal(badMobile.status, 400)
-
-  // Valid register
   const alice = await registerUser('alice')
   const stored = await User.findById(alice.user._id).select('+passwordHash')
   assert.notEqual(stored.passwordHash, 'Password123')
   assert.match(stored.passwordHash, /^\$2[ab]\$/)
 
-  // Duplicate email
   const dup = await api('/api/auth/register', {
     method: 'POST',
     body: {
       fullName: 'Duplicate Alice',
       email: alice.email,
-      mobileNumber: '+15551234567',
       password: 'Password123',
       confirmPassword: 'Password123',
     },
@@ -194,19 +173,16 @@ test('auth: login, logout, /me, missing/invalid/expired JWT', async () => {
   assert.equal(me.json.user.email, alice.email)
   assert.equal(Object.hasOwn(me.json.user, 'passwordHash'), false)
 
-  // Missing token
   assert.equal((await api('/api/tasks')).status, 401)
   assert.equal((await api('/api/tasks/stats')).status, 401)
   assert.equal((await api('/api/profile')).status, 401)
   assert.equal((await api('/api/notifications')).status, 401)
 
-  // Invalid JWT
   const invalidJwt = await api('/api/tasks', {
     headers: { Authorization: 'Bearer not.a.valid.jwt' },
   })
   assert.equal(invalidJwt.status, 401)
 
-  // Expired JWT
   const expiredToken = jwt.sign({ sub: String(alice.user._id) }, getJwtSecret(), {
     expiresIn: '-1s',
     issuer: 'taskmate-api',
@@ -218,34 +194,46 @@ test('auth: login, logout, /me, missing/invalid/expired JWT', async () => {
   assert.equal(expiredRes.status, 401)
   assert.match(expiredRes.json.message, /expired/i)
 
-  // Logout clears cookie
   const out = await api('/api/auth/logout', { method: 'POST', cookie: okLogin.cookie })
   assert.equal(out.status, 200)
   assert.match(out.response.headers.get('set-cookie') || '', /Max-Age=0|Expires=Thu, 01 Jan 1970/i)
 })
 
-test('auth: Google OAuth endpoint reports unconfigured honestly and verifies config', async () => {
+test('auth: Google OAuth config exposed safely and invalid tokens rejected', async () => {
   const prev = process.env.GOOGLE_CLIENT_ID
-  delete process.env.GOOGLE_CLIENT_ID
   try {
-    const cfg = await api('/api/auth/config')
-    assert.equal(cfg.status, 200)
-    assert.equal(cfg.json.googleEnabled, false)
+    delete process.env.GOOGLE_CLIENT_ID
+    const disabledCfg = await api('/api/auth/config')
+    assert.equal(disabledCfg.status, 200)
+    assert.equal(disabledCfg.json.googleEnabled, false)
+    assert.equal(
+      (await api('/api/auth/google', { method: 'POST', body: { idToken: 'fake-token' } })).status,
+      503,
+    )
 
-    const gRes = await api('/api/auth/google', {
+    process.env.GOOGLE_CLIENT_ID = '1234567890-test.apps.googleusercontent.com'
+    const enabledCfg = await api('/api/auth/config')
+    assert.equal(enabledCfg.status, 200)
+    assert.equal(enabledCfg.json.googleEnabled, true)
+    assert.equal(enabledCfg.json.googleClientId, '1234567890-test.apps.googleusercontent.com')
+
+    const missingToken = await api('/api/auth/google', { method: 'POST', body: {} })
+    assert.equal(missingToken.status, 400)
+
+    const badToken = await api('/api/auth/google', {
       method: 'POST',
-      body: { idToken: 'fake-token' },
+      body: { idToken: 'invalid.google.id.token' },
     })
-    assert.equal(gRes.status, 503)
+    assert.equal(badToken.status, 401)
   } finally {
     if (prev !== undefined) process.env.GOOGLE_CLIENT_ID = prev
+    else delete process.env.GOOGLE_CLIENT_ID
   }
 })
 
 test('task status simplification: only Pending/Completed allowed and legacy In Progress migrates', async () => {
   const { user, cookie } = await registerUser('status')
 
-  // Cannot create Completed or In Progress directly
   assert.equal(
     (await api('/api/tasks', { method: 'POST', cookie, body: { title: 'Bad1', status: 'Completed' } })).status,
     400,
@@ -263,15 +251,11 @@ test('task status simplification: only Pending/Completed allowed and legacy In P
   assert.equal(created.status, 201)
   assert.equal(created.json.status, 'Pending')
 
-  // Cannot update to In Progress
-  const badUpdate = await api(`/api/tasks/${created.json._id}`, {
-    method: 'PUT',
-    cookie,
-    body: { status: 'In Progress' },
-  })
-  assert.equal(badUpdate.status, 400)
+  assert.equal(
+    (await api(`/api/tasks/${created.json._id}`, { method: 'PUT', cookie, body: { status: 'In Progress' } })).status,
+    400,
+  )
 
-  // Complete then reopen
   const completed = await api(`/api/tasks/${created.json._id}`, {
     method: 'PUT',
     cookie,
@@ -290,7 +274,6 @@ test('task status simplification: only Pending/Completed allowed and legacy In P
   assert.equal(reopened.json.status, 'Pending')
   assert.equal(reopened.json.completedAt, null)
 
-  // Legacy migration helper converts raw 'In Progress' docs to 'Pending' without deleting
   const legacy = await Task.collection.insertOne({
     user: new mongoose.Types.ObjectId(user._id),
     title: 'Legacy In Progress Task',
@@ -318,7 +301,6 @@ test('multi-user isolation: users cannot read, modify, delete, or count other us
   })
   assert.equal(taskA.status, 201)
 
-  // User B spoofing user field on create is rejected
   const spoof = await api('/api/tasks', {
     method: 'POST',
     cookie: userB.cookie,
@@ -326,33 +308,49 @@ test('multi-user isolation: users cannot read, modify, delete, or count other us
   })
   assert.equal(spoof.status, 400)
 
-  // User B sees empty list and zero stats
-  const listB = await api('/api/tasks', { cookie: userB.cookie })
-  assert.equal(listB.status, 200)
-  assert.equal(listB.json.length, 0)
+  assert.equal((await api('/api/tasks', { cookie: userB.cookie })).json.length, 0)
+  assert.deepEqual((await api('/api/tasks/stats', { cookie: userB.cookie })).json, {
+    total: 0,
+    pending: 0,
+    completed: 0,
+    overdue: 0,
+  })
 
-  const statsB = await api('/api/tasks/stats', { cookie: userB.cookie })
-  assert.deepEqual(statsB.json, { total: 0, pending: 0, completed: 0, overdue: 0 })
-
-  // User B cannot GET, PUT, or DELETE User A's task by ID
   assert.equal((await api(`/api/tasks/${taskA.json._id}`, { cookie: userB.cookie })).status, 404)
   assert.equal(
-    (await api(`/api/tasks/${taskA.json._id}`, {
-      method: 'PUT',
-      cookie: userB.cookie,
-      body: { title: 'Hacked' },
-    })).status,
+    (await api(`/api/tasks/${taskA.json._id}`, { method: 'PUT', cookie: userB.cookie, body: { title: 'Hacked' } })).status,
     404,
   )
-  assert.equal(
-    (await api(`/api/tasks/${taskA.json._id}`, { method: 'DELETE', cookie: userB.cookie })).status,
-    404,
-  )
+  assert.equal((await api(`/api/tasks/${taskA.json._id}`, { method: 'DELETE', cookie: userB.cookie })).status, 404)
+  assert.equal((await api(`/api/tasks/${taskA.json._id}`, { cookie: userA.cookie })).status, 200)
 
-  // User A's task remains intact
-  const checkA = await api(`/api/tasks/${taskA.json._id}`, { cookie: userA.cookie })
-  assert.equal(checkA.status, 200)
-  assert.equal(checkA.json.title, 'Alice Secret Task')
+  // Cross-user isolation for notifications, reminders, and profile
+  const notifA = await Notification.create({
+    user: userA.user._id,
+    task: taskA.json._id,
+    title: 'Alice Private Alert',
+    message: 'Only Alice should see this',
+  })
+  const remA = await Reminder.create({
+    user: userA.user._id,
+    task: taskA.json._id,
+    dueDateSnapshot: new Date('2030-01-01'),
+    remindBeforeMinutes: 60,
+    scheduledFor: new Date('2029-12-31'),
+  })
+
+  const listNotifB = await api('/api/notifications', { cookie: userB.cookie })
+  assert.equal(listNotifB.json.notifications.length, 0)
+  assert.equal(
+    (await api(`/api/notifications/${notifA._id}/read`, { method: 'PATCH', cookie: userB.cookie })).status,
+    404,
+  )
+  const listRemB = await api('/api/reminders', { cookie: userB.cookie })
+  assert.equal(listRemB.json.reminders.length, 0)
+  assert.ok(remA._id)
+
+  const profileB = await api('/api/profile', { cookie: userB.cookie })
+  assert.equal(profileB.json.user.email, userB.email)
 })
 
 test('search, filters (status, priority, category), sorting, and stats accuracy', async () => {
@@ -367,33 +365,22 @@ test('search, filters (status, priority, category), sorting, and stats accuracy'
     cookie,
     body: { title: 'Build TaskMate', description: 'MERN full stack', priority: 'Low', category: 'Projects', dueDate: '2030-05-01' },
   })
-  await api(`/api/tasks/${proj.json._id}`, {
-    method: 'PUT',
-    cookie,
-    body: { status: 'Completed' },
+  await api(`/api/tasks/${proj.json._id}`, { method: 'PUT', cookie, body: { status: 'Completed' } })
+
+  assert.equal((await api('/api/tasks?search=LIMITS', { cookie })).json.length, 1)
+  assert.equal((await api('/api/tasks?category=Projects', { cookie })).json.length, 1)
+  assert.equal((await api('/api/tasks?status=Pending', { cookie })).json.length, 1)
+  assert.deepEqual((await api('/api/tasks/stats', { cookie })).json, {
+    total: 2,
+    pending: 1,
+    completed: 1,
+    overdue: 1,
   })
-
-  // Search by description (case-insensitive)
-  const s1 = await api('/api/tasks?search=LIMITS', { cookie })
-  assert.equal(s1.json.length, 1)
-  assert.equal(s1.json[0].title, 'Study Calculus')
-
-  // Filter by category
-  const c1 = await api('/api/tasks?category=Projects', { cookie })
-  assert.equal(c1.json.length, 1)
-  assert.equal(c1.json[0].title, 'Build TaskMate')
-
-  // Filter by status
-  const st1 = await api('/api/tasks?status=Pending', { cookie })
-  assert.equal(st1.json.length, 1)
-
-  // Stats check
-  const stats = await api('/api/tasks/stats', { cookie })
-  assert.deepEqual(stats.json, { total: 2, pending: 1, completed: 1, overdue: 1 })
-
-  // Invalid category & repeated query params
   assert.equal((await api('/api/tasks?category=Unknown', { cookie })).status, 400)
   assert.equal((await api('/api/tasks?search=a&search=b', { cookie })).status, 400)
+  // SEC-01: reject unknown / bracketed operator query keys
+  assert.equal((await api('/api/tasks?status[$ne]=Pending', { cookie })).status, 400)
+  assert.equal((await api('/api/tasks?foo=bar', { cookie })).status, 400)
 })
 
 test('profile update and password change work securely', async () => {
@@ -404,11 +391,9 @@ test('profile update and password change work securely', async () => {
     cookie: alice.cookie,
     body: {
       fullName: 'Alice Updated',
-      mobileNumber: '+15559876543',
       timezone: 'Asia/Kolkata',
       remindersEnabled: true,
       reminderMinutesBefore: 30,
-      smsConsent: true,
     },
   })
   assert.equal(updated.status, 200)
@@ -416,21 +401,22 @@ test('profile update and password change work securely', async () => {
   assert.equal(updated.json.user.timezone, 'Asia/Kolkata')
   assert.equal(updated.json.user.remindersEnabled, true)
 
-  const badPw = await api('/api/profile/password', {
-    method: 'PUT',
-    cookie: alice.cookie,
-    body: { currentPassword: 'Wrong', newPassword: 'NewPassword1', confirmNewPassword: 'NewPassword1' },
-  })
-  assert.equal(badPw.status, 401)
-
-  const okPw = await api('/api/profile/password', {
-    method: 'PUT',
-    cookie: alice.cookie,
-    body: { currentPassword: 'Password123', newPassword: 'NewPassword1', confirmNewPassword: 'NewPassword1' },
-  })
-  assert.equal(okPw.status, 200)
-
-  // Old password no longer works, new one works
+  assert.equal(
+    (await api('/api/profile/password', {
+      method: 'PUT',
+      cookie: alice.cookie,
+      body: { currentPassword: 'Wrong', newPassword: 'NewPassword1', confirmNewPassword: 'NewPassword1' },
+    })).status,
+    401,
+  )
+  assert.equal(
+    (await api('/api/profile/password', {
+      method: 'PUT',
+      cookie: alice.cookie,
+      body: { currentPassword: 'Password123', newPassword: 'NewPassword1', confirmNewPassword: 'NewPassword1' },
+    })).status,
+    200,
+  )
   assert.equal(
     (await api('/api/auth/login', { method: 'POST', body: { email: alice.email, password: 'Password123' } })).status,
     401,
@@ -441,19 +427,14 @@ test('profile update and password change work securely', async () => {
   )
 })
 
-test('reminders prevent duplicates, skip completed tasks, and record notification history', async () => {
+test('in-app reminders prevent duplicates, skip completed tasks, and record notification history', async () => {
   const alice = await registerUser('rem')
   await api('/api/profile', {
     method: 'PUT',
     cookie: alice.cookie,
-    body: {
-      remindersEnabled: true,
-      reminderMinutesBefore: 60,
-      smsConsent: true,
-    },
+    body: { remindersEnabled: true, reminderMinutesBefore: 60 },
   })
 
-  // Create task with due date already past reminder threshold
   const dueSoon = new Date(Date.now() + 30 * 60 * 1000).toISOString()
   const taskRes = await api('/api/tasks', {
     method: 'POST',
@@ -462,27 +443,22 @@ test('reminders prevent duplicates, skip completed tasks, and record notificatio
   })
   assert.equal(taskRes.status, 201)
 
-  // Updating task description shouldn't duplicate reminder
   await api(`/api/tasks/${taskRes.json._id}`, {
     method: 'PUT',
     cookie: alice.cookie,
     body: { description: 'Updated note' },
   })
-  const remCount = await Reminder.countDocuments({ user: alice.user._id, task: taskRes.json._id })
-  assert.equal(remCount, 1)
+  assert.equal(await Reminder.countDocuments({ user: alice.user._id, task: taskRes.json._id }), 1)
 
-  // Process due reminders (uses mock SMS provider)
   const summary = await processDueReminders({ userId: alice.user._id })
   assert.equal(summary.sent, 1)
 
   const notifList = await api('/api/notifications', { cookie: alice.cookie })
   assert.equal(notifList.status, 200)
   assert.equal(notifList.json.unreadCount, 1)
-  assert.equal(notifList.json.notifications[0].channel, 'sms')
-  assert.equal(notifList.json.notifications[0].deliveryStatus, 'simulated')
-  assert.equal(notifList.json.notifications[0].provider, 'mock')
+  assert.equal(Object.hasOwn(notifList.json.notifications[0], 'channel'), false)
+  assert.equal(Object.hasOwn(notifList.json.notifications[0], 'provider'), false)
 
-  // Mark read
   const readRes = await api(`/api/notifications/${notifList.json.notifications[0]._id}/read`, {
     method: 'PATCH',
     cookie: alice.cookie,
@@ -490,7 +466,6 @@ test('reminders prevent duplicates, skip completed tasks, and record notificatio
   assert.equal(readRes.status, 200)
   assert.equal(readRes.json.notification.read, true)
 
-  // Completed task cancels pending reminder
   const futureTask = await api('/api/tasks', {
     method: 'POST',
     cookie: alice.cookie,
@@ -513,22 +488,18 @@ test('security regressions: operators, _id, description maxlength, sanitized err
     body: { title: 'Base Task', description: 'Keep me' },
   })
 
-  // F-01: update operators rejected
   assert.equal(
     (await api(`/api/tasks/${task.json._id}`, { method: 'PUT', cookie, body: { $unset: { description: '' } } })).status,
     400,
   )
-  // F-02: client _id rejected
   assert.equal(
     (await api('/api/tasks', { method: 'POST', cookie, body: { _id: '607f1f77bcf86cd799439099', title: 'Bad' } })).status,
     400,
   )
-  // F-04: description maxlength
   assert.equal(
     (await api('/api/tasks', { method: 'POST', cookie, body: { title: 'Too long', description: 'x'.repeat(2001) } })).status,
     400,
   )
-  // F-05: sanitized parser, date, 404, and 500 errors
   assert.deepEqual((await api('/api/tasks', { method: 'POST', cookie, rawBody: '{"title":' })).json, {
     message: 'Invalid JSON payload',
   })

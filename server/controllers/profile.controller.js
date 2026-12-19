@@ -3,9 +3,7 @@ import { User } from '../models/user.model.js'
 import { syncAllRemindersForUser } from '../services/reminder.service.js'
 import {
   hasForbiddenKeys,
-  isValidMobileNumber,
   isValidTimezone,
-  normalizeMobileNumber,
   validatePasswordStrength,
 } from '../utils/auth.utils.js'
 
@@ -25,12 +23,10 @@ export async function updateProfile(req, res, next) {
     const updates = {}
     const {
       fullName,
-      mobileNumber,
       profilePicture,
       timezone,
       remindersEnabled,
       reminderMinutesBefore,
-      smsConsent,
     } = req.body
 
     if (fullName !== undefined) {
@@ -38,16 +34,6 @@ export async function updateProfile(req, res, next) {
         return res.status(400).json({ message: 'Full name must be between 2 and 100 characters' })
       }
       updates.fullName = fullName.trim()
-    }
-
-    if (mobileNumber !== undefined) {
-      if (mobileNumber === '') {
-        updates.mobileNumber = ''
-      } else if (!isValidMobileNumber(mobileNumber)) {
-        return res.status(400).json({ message: 'Please provide a valid mobile number (10 to 15 digits)' })
-      } else {
-        updates.mobileNumber = normalizeMobileNumber(mobileNumber)
-      }
     }
 
     if (profilePicture !== undefined) {
@@ -88,13 +74,6 @@ export async function updateProfile(req, res, next) {
       updates.reminderMinutesBefore = minutes
     }
 
-    if (smsConsent !== undefined) {
-      if (typeof smsConsent !== 'boolean') {
-        return res.status(400).json({ message: 'smsConsent must be a boolean' })
-      }
-      updates.smsConsent = smsConsent
-    }
-
     const updatedUser = await User.findByIdAndUpdate(
       req.user._id,
       { $set: updates },
@@ -103,9 +82,7 @@ export async function updateProfile(req, res, next) {
 
     if (
       updates.remindersEnabled !== undefined ||
-      updates.reminderMinutesBefore !== undefined ||
-      updates.smsConsent !== undefined ||
-      updates.mobileNumber !== undefined
+      updates.reminderMinutesBefore !== undefined
     ) {
       await syncAllRemindersForUser(updatedUser)
     }

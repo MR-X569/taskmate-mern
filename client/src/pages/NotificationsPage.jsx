@@ -5,7 +5,6 @@ import { getApiErrorMessage, notificationApi, reminderApi } from '../services/ta
 export function NotificationsPage({ onUnreadChange }) {
   const [notifications, setNotifications] = useState([])
   const [reminders, setReminders] = useState([])
-  const [smsConfig, setSmsConfig] = useState(null)
   const [isLoading, setIsLoading] = useState(true)
   const [isProcessing, setIsProcessing] = useState(false)
   const [message, setMessage] = useState('')
@@ -22,7 +21,6 @@ export function NotificationsPage({ onUnreadChange }) {
       setNotifications(notifData.notifications || [])
       onUnreadChange?.(notifData.unreadCount || 0)
       setReminders(remData.reminders || [])
-      setSmsConfig(remData.smsConfig || null)
     } catch (requestError) {
       setError(getApiErrorMessage(requestError))
     } finally {
@@ -59,7 +57,7 @@ export function NotificationsPage({ onUnreadChange }) {
     try {
       const data = await reminderApi.processDue()
       setMessage(
-        `Processed reminders: ${data.summary.sent} sent, ${data.summary.cancelled} cancelled, ${data.summary.failed} failed.`,
+        `Processed reminders: ${data.summary.sent} created, ${data.summary.cancelled} cancelled.`,
       )
       await loadAll()
     } catch (requestError) {
@@ -74,8 +72,8 @@ export function NotificationsPage({ onUnreadChange }) {
       <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h2 className="text-base font-semibold text-slate-900">Notification history</h2>
-            <p className="mt-1 text-xs text-slate-500">Task deadline reminders and delivery status.</p>
+            <h2 className="text-base font-semibold text-slate-900">In-app notifications</h2>
+            <p className="mt-1 text-xs text-slate-500">Upcoming task deadline reminders in your account.</p>
           </div>
           <div className="flex items-center gap-2">
             <button
@@ -117,7 +115,7 @@ export function NotificationsPage({ onUnreadChange }) {
           </p>
         ) : notifications.length === 0 ? (
           <p className="rounded-lg bg-slate-50 px-4 py-8 text-center text-xs text-slate-500">
-            No notifications yet. Enable reminders in your Profile to receive deadline alerts.
+            No notifications yet. Enable in-app reminders in your Profile to receive deadline alerts.
           </p>
         ) : (
           <div className="divide-y divide-slate-100">
@@ -144,15 +142,9 @@ export function NotificationsPage({ onUnreadChange }) {
                     )}
                   </div>
                   <p className="mt-1 text-xs text-slate-600">{item.message}</p>
-                  <div className="mt-2 flex flex-wrap gap-2 text-[10px] text-slate-400">
-                    <span className="rounded bg-slate-100 px-1.5 py-0.5 uppercase text-slate-600">
-                      {item.channel}
-                    </span>
-                    <span className="rounded bg-slate-100 px-1.5 py-0.5 capitalize text-slate-600">
-                      {item.deliveryStatus} ({item.provider})
-                    </span>
-                    <span>{new Date(item.createdAt).toLocaleString()}</span>
-                  </div>
+                  <p className="mt-2 text-[10px] text-slate-400">
+                    {new Date(item.createdAt).toLocaleString()}
+                  </p>
                 </div>
               </article>
             ))}
@@ -162,16 +154,9 @@ export function NotificationsPage({ onUnreadChange }) {
 
       <section className="self-start rounded-xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
         <h2 className="text-base font-semibold text-slate-900">Scheduled reminders</h2>
-        {smsConfig && (
-          <p className="mt-1 text-xs text-slate-500">
-            SMS provider:{' '}
-            <span className="font-medium uppercase text-slate-700">{smsConfig.provider}</span>
-            {' — '}
-            {smsConfig.liveDelivery
-              ? 'Live Twilio delivery enabled'
-              : 'Development mock mode (no real SMS sent)'}
-          </p>
-        )}
+        <p className="mt-1 text-xs text-slate-500">
+          In-app reminders generated from your pending task due dates.
+        </p>
 
         <div className="mt-4 space-y-3">
           {reminders.length === 0 ? (
@@ -187,14 +172,9 @@ export function NotificationsPage({ onUnreadChange }) {
                 <p className="mt-1 text-[11px] text-slate-500">
                   Scheduled: {new Date(rem.scheduledFor).toLocaleString()}
                 </p>
-                <div className="mt-1.5 flex flex-wrap gap-2 text-[10px]">
-                  <span className="rounded bg-white px-1.5 py-0.5 font-medium capitalize text-slate-600">
-                    {rem.status}
-                  </span>
-                  <span className="rounded bg-white px-1.5 py-0.5 uppercase text-slate-500">
-                    {rem.channel}
-                  </span>
-                </div>
+                <span className="mt-1.5 inline-block rounded bg-white px-1.5 py-0.5 text-[10px] font-medium capitalize text-slate-600">
+                  {rem.status}
+                </span>
               </div>
             ))
           )}
